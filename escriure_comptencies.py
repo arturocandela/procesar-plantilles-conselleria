@@ -2,6 +2,17 @@ from docx import Document
 from bs4 import BeautifulSoup
 import pyperclip
 
+def debug_row(row):
+    tr = row._tr
+    print(f"Fila: {len(tr.tc_lst)} cel·les físiques (potser amb merges)\n")
+
+    for i, tc in enumerate(tr.tc_lst, start=1):
+        tcPr = tc.tcPr
+        gridspan = tcPr.gridSpan.val if (tcPr is not None and tcPr.gridSpan is not None) else "1"
+        vmerge = tcPr.vMerge.val if (tcPr is not None and tcPr.vMerge is not None) else "-"
+        text = "\n".join(p.text for p in tc.p_lst).strip()
+        print(f"  Cel·la {i}: gridSpan={gridspan}, vMerge={vmerge}, text='{text[:80]}'")
+
 def html_fragment_to_lines(html_fragment: str) -> list[str]:
     # Parse HTML i traure text amb salts
     soup = BeautifulSoup(html_fragment, "lxml")
@@ -27,20 +38,21 @@ def insert_lines_in_middle_column(docx_path: str, table_index: int = 0, col_inde
         raise RuntimeError("El document no té taules. Crea una taula de 3 columnes abans.")
 
     tbl = doc.tables[table_index]
-    if len(tbl.columns) < col_index + 1:
-        raise RuntimeError(f"La taula no té suficients columnes. Es necessita almenys {col_index+1} columnes.")
 
-    # Per cada línia: afegim fila i escrivim a la columna central
-    for ln in lines:
-        row = tbl.add_row()
-        row.cells[col_index].text = ln
+    for row in tbl.rows:
+        print ("--------------")
+        debug_row(row)
+        
+        
+        
+        print ("--------------")
 
-    doc.save(docx_path)
-    print(f"Fet! S'han afegit {len(lines)} files a '{docx_path}'.")
+
+
 
 if __name__ == "__main__":
     # Exemple d'ús: obri un DOCX existent amb una taula de 3 columnes
     # 1) Copia el fragment d'HTML al porta-retalls i executa:
-    insert_lines_in_middle_column(docx_path="exemple.docx", table_index=0, col_index=1)
+    #insert_lines_in_middle_column(docx_path="2.C.1 - 01 - T. Cures Auxiliars d'Infermeria (LOGSE).docx", table_index=0, col_index=1)
     # o 2) Passa l’HTML directament:
-    # insert_lines_in_middle_column("exemple.docx", html="<ul><li>Línia 1</li><li>Línia 2</li></ul>")
+    insert_lines_in_middle_column("2.C.1 - 01 - T. Cures Auxiliars d'Infermeria (LOGSE).docx", html="<ul><li>Línia 1</li><li>Línia 2</li></ul>")
