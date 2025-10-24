@@ -1,58 +1,96 @@
+from copy import deepcopy
 from docx import Document
-from bs4 import BeautifulSoup
-import pyperclip
+import csv
+from typing import List, Tuple
 
-def debug_row(row):
-    tr = row._tr
-    print(f"Fila: {len(tr.tc_lst)} cel·les físiques (potser amb merges)\n")
+# ───────── CONFIGURA ─────────
+DOCX_PATH = "exemple.docx"      # el teu .docx
+TABLE_INDEX = 0                 # taula a usar (0 = la primera)
+TEMPLATE_ROW_INDEX = -1         # fila plantilla (p.ex. l’última, amb ___)
+CSV_PATH = "competencies.csv"   # csv amb id,text (separador coma)
+HAS_HEADER = True               # True si la primera línia és capçalera
+# ─────────────────────────────
 
-    for i, tc in enumerate(tr.tc_lst, start=1):
-        tcPr = tc.tcPr
-        gridspan = tcPr.gridSpan.val if (tcPr is not None and tcPr.gridSpan is not None) else "1"
-        vmerge = tcPr.vMerge.val if (tcPr is not None and tcPr.vMerge is not None) else "-"
-        text = "\n".join(p.text for p in tc.p_lst).strip()
-        print(f"  Cel·la {i}: gridSpan={gridspan}, vMerge={vmerge}, text='{text[:80]}'")
+def read_csv_pairs(path: str, has_header=True) -> List[Tuple[str, str]]:
+    rows = []
+    with open(path, newline="", encoding="utf-8") as f:
+        reader = csv.reader(f)
+        if has_header:
+            next(reader, None)
+        for r in reader:
+            if not r: 
+                continue
+            # admet dos formats: [id, text] o [id, es, ca] i agafa l'última columna com a text
+            if len(r) >= 2:
+                id_ = r[0].strip()
+                text = r[-1].strip()   # si portes també castellà i valencià, usa l’última (p.ex. valencià)
+                if id_ or text:
+                    rows.append((id_, text))
+    return rows
 
-def html_fragment_to_lines(html_fragment: str) -> list[str]:
-    # Parse HTML i traure text amb salts
-    soup = BeautifulSoup(html_fragment, "lxml")
-    text = soup.get_text(separator="\n")
-    # Neteja línies buides
-    lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
-    return lines
+def clone_row(table, template_row_idx: int):
+    tr = table.rows[template_row_idx]._tr
+    new_tr = deepcopy(tr)
+    table._tbl.append(new_tr)
+    return table.rows[-1]
 
-def insert_lines_in_middle_column(docx_path: str, table_index: int = 0, col_index: int = 1, html: str | None = None):
+def clear_row_text(row):
+    for c in row.cells:
+        c.text = ""
+
+def ensure_row_count_for_data(table, template_row_idx: int, desired: int, first_data_row_idx: int):
     """
-    col_index=1 -> columna central (les columnes van 0,1,2)
+    Ajusta el número de files de dades:
+    - Si n’hi ha de més, elimina des del final fins quadrar.
+    - Si n’hi ha de menys, clona la fila plantilla fins quadrar.
     """
-    if html is None:
-        # Intenta llegir del porta-retalls
-        html = pyperclip.paste()
-        if not html or not html.strip():
-            raise ValueError("No s'ha trobat HTML al porta-retalls. Passa 'html=' o copia el fragment i torna a provar.")
+    current_total = len(table.rows)
+    current_data = current_total - first_data_row_idx
+    diff = desired - current_data
+    if diff > 0:
+        # Afegir
+        for _ in range(diff):
+            clone_row(table, template_row_idx)
+    elif diff < 0:
+        # Llevar (des del final)
+        for _ in range(-diff):
+            table._tbl.remove(table._tbl.tr_lst[-1])
 
-    lines = html_fragment_to_lines(html)
+def fill_rows(table, data: List[Tuple[str, str]], first_data_row_idx: int):
+    """
+    Ompli cada fila de dades:
+     - col 0 -> id
+     - col 1 -> text (columna central visible; recorda: 0-based)
+     - col 2 i 3 -> buides
+    """
+    for i, (cid, ctext) in enumerate(data):
+        row = table.rows[first_data_row_idx + i]
+        # buida primer
+        clear_row_text(row)
+        # escriu
+        row.cells[0].text = cid or ""
+        row.cells[1].text = ctext or ""   # cel·la central visible
+        # la 3 i 4 les deixem buides per defecte (ja netejades)
 
-    doc = Document(docx_path)
-    if len(doc.tables) == 0:
-        raise RuntimeError("El document no té taules. Crea una taula de 3 columnes abans.")
+def main():
+    data = read_csv_pairs(CSV_PATH, has_header=HAS_HEADER)
+    doc = Document(DOCX_PATH)
+    tbl = doc.tables[TABLE_INDEX]
 
-    tbl = doc.tables[table_index]
+    # On comencen les "dades"? Si tens capçalera, sol ser a la fila 1.
+    # Si no tens capçalera, i vols començar a omplir des de la primera fila de dades real,
+    # ajusta açò:
+    FIRST_DATA_ROW = 3  # 0 = primera fila de la taula; 1 si la 0 és capçalera
 
-    for row in tbl.rows:
-        print ("--------------")
-        debug_row(row)
-        
-        
-        
-        print ("--------------")
+    # 1) Assegura número de files
+    ensure_row_count_for_data(tbl, TEMPLATE_ROW_INDEX, desired=len(data), first_data_row_idx=FIRST_DATA_ROW)
 
+    # 2) Ompli
+    fill_rows(tbl, data, first_data_row_idx=FIRST_DATA_ROW)
 
-
+    # 3) Guarda
+    doc.save(DOCX_PATH)
+    print(f"Actualitzat: {DOCX_PATH} amb {len(data)} registres.")
 
 if __name__ == "__main__":
-    # Exemple d'ús: obri un DOCX existent amb una taula de 3 columnes
-    # 1) Copia el fragment d'HTML al porta-retalls i executa:
-    #insert_lines_in_middle_column(docx_path="2.C.1 - 01 - T. Cures Auxiliars d'Infermeria (LOGSE).docx", table_index=0, col_index=1)
-    # o 2) Passa l’HTML directament:
-    insert_lines_in_middle_column("2.C.1 - 01 - T. Cures Auxiliars d'Infermeria (LOGSE).docx", html="<ul><li>Línia 1</li><li>Línia 2</li></ul>")
+    main()
