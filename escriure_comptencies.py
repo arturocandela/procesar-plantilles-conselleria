@@ -2,6 +2,7 @@ from copy import deepcopy
 from docx import Document
 import csv
 from typing import List, Tuple
+import sys
 
 # ───────── CONFIGURA ─────────
 DOCX_PATH = "exemple.docx"      # el teu .docx
@@ -72,25 +73,28 @@ def fill_rows(table, data: List[Tuple[str, str]], first_data_row_idx: int):
         row.cells[1].text = ctext or ""   # cel·la central visible
         # la 3 i 4 les deixem buides per defecte (ja netejades)
 
-def main():
-    data = read_csv_pairs(CSV_PATH, has_header=HAS_HEADER)
-    doc = Document(DOCX_PATH)
+def main(docx_path: str = None, csv_path: str = None):
+    # --- valors per defecte ---
+    docx_path = docx_path or DOCX_PATH
+    csv_path = csv_path or CSV_PATH
+
+    data = read_csv_pairs(csv_path, has_header=HAS_HEADER)
+    doc = Document(docx_path)
     tbl = doc.tables[TABLE_INDEX]
 
-    # On comencen les "dades"? Si tens capçalera, sol ser a la fila 1.
-    # Si no tens capçalera, i vols començar a omplir des de la primera fila de dades real,
-    # ajusta açò:
-    FIRST_DATA_ROW = 3  # 0 = primera fila de la taula; 1 si la 0 és capçalera
+    FIRST_DATA_ROW = 3  # ajusta segons la teua taula
 
-    # 1) Assegura número de files
     ensure_row_count_for_data(tbl, TEMPLATE_ROW_INDEX, desired=len(data), first_data_row_idx=FIRST_DATA_ROW)
-
-    # 2) Ompli
     fill_rows(tbl, data, first_data_row_idx=FIRST_DATA_ROW)
 
-    # 3) Guarda
-    doc.save(DOCX_PATH)
-    print(f"Actualitzat: {DOCX_PATH} amb {len(data)} registres.")
+    doc.save(docx_path)
+    print(f"✅ Actualitzat: {docx_path} amb {len(data)} registres (origen: {csv_path}).")
 
 if __name__ == "__main__":
-    main()
+    # Exemple d'ús:
+    # python script.py document.docx dades.csv
+    # Si no passes res, usarà els valors per defecte.
+    args = sys.argv[1:]
+    docx_arg = args[0] if len(args) >= 1 else None
+    csv_arg = args[1] if len(args) >= 2 else None
+    main(docx_arg, csv_arg)
